@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -122,6 +123,10 @@ def _build_extraction_manifest(
     return ExtractionManifest(**payload, extraction_manifest_hash=manifest_hash)
 
 
+class EvidenceStoreUnavailableError(RuntimeError):
+    """The failed persistent instance must be replaced with a newly opened store."""
+
+
 class EvidenceStore:
     """Persistent JSON-backed research prototype store.
 
@@ -130,7 +135,11 @@ class EvidenceStore:
     artifacts. Host-level write protection is outside this MCP capability boundary.
     """
 
+    # Set only on failure, so even explicit reinitialization cannot clear the latch.
+    _persistence_failure: BaseException | None = None
+
     def __init__(self, state_path: Optional[str | Path] = None):
+        self._require_available()
         self.state_path = Path(state_path) if state_path else None
 
         self._sources: Dict[str, SourceRecord] = {}
@@ -145,6 +154,26 @@ class EvidenceStore:
             self._load()
 
     # ---------- persistence ----------
+
+    def _require_available(self) -> None:
+        if self._persistence_failure is not None:
+            raise EvidenceStoreUnavailableError(
+                "Evidence store unavailable after a persistence failure. Open a new store instance."
+            ) from self._persistence_failure
+
+    @contextmanager
+    def _persisting_mutation(self):
+        """Contain failures from the first live edit through persistence acknowledgment."""
+        self._require_available()
+        try:
+            yield
+            self._persist()
+        except BaseException as exc:
+            # The primary might already have been replaced. Keep the first cause
+            # and leave recovery to a new instance, including on interruption.
+            if self.state_path is not None and self._persistence_failure is None:
+                self._persistence_failure = exc
+            raise
 
     def _serialize(self) -> dict:
         return {
@@ -166,6 +195,7 @@ class EvidenceStore:
         }
 
     def _persist(self) -> None:
+        self._require_available()
         if not self.state_path:
             return
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -233,6 +263,7 @@ class EvidenceStore:
         the pages that happen to be ingested: an expected PAGE_INDEXED_TEXT
         surface must be explicitly declared by trusted ingestion.
         """
+        self._require_available()
         cleaned_pages = {
             int(page): text.strip()
             for page, text in pages.items()
@@ -269,19 +300,21 @@ class EvidenceStore:
             extraction_manifest=manifest,
         )
 
-        self._sources[source_id] = source
-        self._current_source_by_item[item_id] = source_id
-        self._rebuild_collections()
-        self._persist()
+        with self._persisting_mutation():
+            self._sources[source_id] = source
+            self._current_source_by_item[item_id] = source_id
+            self._rebuild_collections()
         return source
 
     # ---------- source access ----------
 
     def current_source(self, item_id: str) -> Optional[SourceRecord]:
+        self._require_available()
         source_id = self._current_source_by_item.get(item_id)
         return self._sources.get(source_id) if source_id else None
 
     def list_sources(self) -> List[SourceSummary]:
+        self._require_available()
         result: List[SourceSummary] = []
         for item_id in sorted(self._current_source_by_item):
             source = self.current_source(item_id)
@@ -313,9 +346,11 @@ class EvidenceStore:
         return result
 
     def collection_exists(self, collection_id: str) -> bool:
+        self._require_available()
         return collection_id in self._collections
 
     def items_in_collection(self, collection_id: str) -> set[str]:
+        self._require_available()
         return set(self._collections.get(collection_id, set()))
 
     # ---------- server-derived evidence ----------
@@ -363,14 +398,17 @@ class EvidenceStore:
                 char_end=end,
                 extraction_method="server_page_search_v1",
             )
-            self._evidence_registry[evidence_id] = evidence
             output.append(evidence)
 
         if output:
-            self._persist()
+            with self._persisting_mutation():
+                self._evidence_registry.update(
+                    {evidence.evidence_id: evidence for evidence in output}
+                )
         return output
 
     def get_evidence(self, evidence_id: str) -> Optional[EvidenceObject]:
+        self._require_available()
         return self._evidence_registry.get(evidence_id)
 
     def evidence_is_current(self, evidence_id: str) -> bool:
@@ -405,6 +443,7 @@ class EvidenceStore:
     def evidence_ids_all_current(
         self, evidence_ids: List[str], *, item_id: Optional[str] = None
     ) -> bool:
+        self._require_available()
         if not evidence_ids:
             return False
         for ev_id in evidence_ids:
@@ -525,11 +564,12 @@ class EvidenceStore:
             matched_evidence_ids=matched_ids,
         )
 
-        self._review_registry[review_id] = review
-        self._persist()
+        with self._persisting_mutation():
+            self._review_registry[review_id] = review
         return review
 
     def get_review(self, review_id: str) -> Optional[DocumentReview]:
+        self._require_available()
         return self._review_registry.get(review_id)
 
     def get_current_document_review(
@@ -597,6 +637,7 @@ class EvidenceStore:
     def create_missingness_record(
         self, item_id: str, claim: str
     ) -> Optional[MissingnessRecord]:
+        self._require_available()
         canonical_claim = canonicalize_claim(claim)
         reasons = self._current_missingness_reasons(item_id, canonical_claim)
         if not reasons:
@@ -653,11 +694,12 @@ class EvidenceStore:
             evidence_surface_snapshot_hash=snapshot_hash,
             created_at=datetime.now(timezone.utc).isoformat(),
         )
-        self._missingness_registry[missingness_id] = record
-        self._persist()
+        with self._persisting_mutation():
+            self._missingness_registry[missingness_id] = record
         return record
 
     def get_missingness(self, missingness_id: str) -> Optional[MissingnessRecord]:
+        self._require_available()
         return self._missingness_registry.get(missingness_id)
 
     def missingness_is_current(self, missingness_id: str) -> bool:
@@ -701,17 +743,19 @@ class EvidenceStore:
         proposal: EvidenceAssessmentProposal,
         result: AdmissibilityResult,
     ) -> AssessmentRecord:
+        self._require_available()
         record = AssessmentRecord(
             assessment_id="AS_" + uuid4().hex[:20],
             created_at=datetime.now(timezone.utc).isoformat(),
             proposal=proposal,
             result=result,
         )
-        self._assessments.append(record)
-        self._persist()
+        with self._persisting_mutation():
+            self._assessments.append(record)
         return record
 
     def all_assessments(self) -> List[AssessmentRecord]:
+        self._require_available()
         return list(self._assessments)
 
     def assessments_for_collection(self, collection_id: str) -> List[AssessmentRecord]:
@@ -721,6 +765,7 @@ class EvidenceStore:
         return [r for r in self._assessments if r.proposal.item_id in allowed]
 
     def provenance_valid_for_record(self, record: AssessmentRecord) -> bool:
+        self._require_available()
         status = record.proposal.proposed_status
         item_id = record.proposal.item_id
 

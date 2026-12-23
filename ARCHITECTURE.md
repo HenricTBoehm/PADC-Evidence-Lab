@@ -170,3 +170,25 @@ means that an NS proposal is structurally admissible under the declared complete
 protocol; it does not prove a universal absence of support.
 
 The persistent audit state is audit-oriented, not cryptographically append-only or tamper-resistant.
+
+## Unreleased development: fail-closed persistence
+
+For a path-backed `EvidenceStore`, an exception from applying a live mutation
+through replacing the primary snapshot invalidates that instance before the
+original exception propagates. Subsequent authoritative calls, including reads
+and operations that would not write, raise `EvidenceStoreUnavailableError`.
+MCP reports a tool execution error without an assessment result or receipt.
+
+To recover, explicitly create a new store instance (restart the MCP server if
+applicable). Opening uses the primary JSON file and existing load checks, leaving
+any `.tmp` file alone. The failed operation may have replaced the primary before
+its acknowledgment was lost. Earlier successful writes within document review
+or NE submission also remain in the primary. Reopening does not automatically
+retry the failed operation or make assessment resubmission idempotent.
+
+Containment assumes serial access and a single writer per state file, including
+trusted ingestion and MCP. Live collections still change before persistence;
+this is not isolation for overlapping operations, a rollback, or power-loss
+durability. Previously returned objects cannot be revoked. Stores with no state
+path retain their in-memory behavior. See
+[EL-PERSIST-02 results](docs/EL_PERSIST_02_RESULTS.md) for scope and verification.

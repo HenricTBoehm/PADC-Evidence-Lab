@@ -1,4 +1,4 @@
-"""Exploratory observations for the single-writer JSON store, not target guarantees."""
+"""Fail-closed regressions derived from the eight EL-PERSIST-01 fault scenarios."""
 
 import json
 from contextlib import contextmanager
@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import pytest
 
 from padc_evidence_lab import evidence_store
-from padc_evidence_lab.evidence_store import EvidenceStore
+from padc_evidence_lab.evidence_store import EvidenceStore, EvidenceStoreUnavailableError
 from padc_evidence_lab.guards import validate_evidence_assessment
 from padc_evidence_lab.schema import (
     AssessmentStage,
@@ -51,7 +51,7 @@ def persistent_store(tmp_path):
     return store, path
 
 
-def test_observed_failed_ingest_changes_current_provenance_only_in_live_store(
+def test_failed_ingest_leaves_committed_assessment_and_provenance_intact(
     persistent_store, monkeypatch
 ):
     live, path = persistent_store
@@ -79,16 +79,21 @@ def test_observed_failed_ingest_changes_current_provenance_only_in_live_store(
 
     reopened = EvidenceStore(path)
     assert path.read_bytes() == before
-    assert live.items_in_collection("NEW") == {"TARGET"}
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.items_in_collection("NEW")
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.provenance_valid_for_record(accepted)
+    with pytest.raises(EvidenceStoreUnavailableError):
+        validate_evidence_assessment(proposal, live)
     assert reopened.items_in_collection("ORIGINAL") == {"TARGET"}
-    assert live.all_assessments() == reopened.all_assessments() == [accepted]
-    assert live.provenance_valid_for_record(accepted) is False
+    assert reopened.items_in_collection("NEW") == set()
+    assert reopened.get_evidence(evidence.evidence_id) == evidence
+    assert reopened.all_assessments() == [accepted]
     assert reopened.provenance_valid_for_record(accepted) is True
-    assert validate_evidence_assessment(proposal, live).guard_triggered == "STALE_OR_INVALID_EVIDENCE"
     assert validate_evidence_assessment(proposal, reopened).structurally_admissible is True
 
 
-def test_observed_evidence_from_failed_write_can_authorize_live_guard(
+def test_failed_evidence_write_cannot_supply_a_live_guard(
     persistent_store, monkeypatch
 ):
     live, path = persistent_store
@@ -106,16 +111,17 @@ def test_observed_evidence_from_failed_write_can_authorize_live_guard(
         proposed_status=EpistemicStatus.SUPPORTED,
         evidence_ids=[evidence_id],
     )
-    result = validate_evidence_assessment(proposal, live)
-    assert result.structurally_admissible is True
-    assert result.supporting_artifact_ids == [evidence_id]
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.get_evidence(evidence_id)
+    with pytest.raises(EvidenceStoreUnavailableError):
+        validate_evidence_assessment(proposal, live)
     reopened = EvidenceStore(path)
     assert reopened.get_evidence(evidence_id) is None
     assert validate_evidence_assessment(proposal, reopened).guard_triggered == "UNKNOWN_EVIDENCE_ID"
     assert path.read_bytes() == before
 
 
-def test_observed_failed_review_leaves_committed_evidence_and_live_only_review(
+def test_failed_review_preserves_earlier_evidence_write_without_serving_a_review(
     persistent_store, monkeypatch
 ):
     live, path = persistent_store
@@ -123,20 +129,24 @@ def test_observed_failed_review_leaves_committed_evidence_and_live_only_review(
         item_id="TARGET", claim="Quartz occurs.", proposed_status=EpistemicStatus.NOT_SUPPORTED
     )
     # The quartz lookup writes its evidence before the review's final write.
-    with interrupt_replace(monkeypatch, path, allow_writes=1):
+    with interrupt_replace(monkeypatch, path, allow_writes=1) as pending_path:
         with pytest.raises(OSError, match="injected replacement boundary"):
             live.run_document_review(item_id=proposal.item_id, claim=proposal.claim)
 
-    review = live.get_current_document_review(proposal.item_id, proposal.claim)
-    assert review is not None
-    assert review.protocol_complete is True
-    (evidence_id,) = review.matched_evidence_ids
+    candidate = json.loads(pending_path.read_text(encoding="utf-8"))
+    (review,) = candidate["review_registry"].values()
+    assert review["protocol_complete"] is True
+    (evidence_id,) = review["matched_evidence_ids"]
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.get_current_document_review(proposal.item_id, proposal.claim)
+    with pytest.raises(EvidenceStoreUnavailableError):
+        validate_evidence_assessment(proposal, live)
     reopened = EvidenceStore(path)
     assert reopened.evidence_is_current(evidence_id) is True
-    assert reopened.get_review(review.review_id) is None
-    result = validate_evidence_assessment(proposal, live)
-    assert result.structurally_admissible is True
-    assert result.supporting_artifact_ids == [review.review_id]
+    saved = reopened.get_evidence(evidence_id)
+    assert saved is not None
+    assert saved.model_dump(mode="json") == candidate["evidence_registry"][evidence_id]
+    assert reopened.get_review(review["review_id"]) is None
     assert (
         validate_evidence_assessment(proposal, reopened).guard_triggered
         == "INCOMPLETE_OR_MISSING_DOCUMENT_REVIEW"
@@ -144,7 +154,7 @@ def test_observed_failed_review_leaves_committed_evidence_and_live_only_review(
 
 
 @pytest.mark.parametrize("fail_during", ["missingness", "assessment"])
-def test_observed_ne_missingness_and_assessment_have_separate_write_boundaries(
+def test_failed_ne_submission_preserves_only_successful_intermediate_writes(
     persistent_store, monkeypatch, fail_during
 ):
     live, path = persistent_store
@@ -152,40 +162,41 @@ def test_observed_ne_missingness_and_assessment_have_separate_write_boundaries(
         item_id="TARGET", claim="An unreviewed marker.", proposed_status=EpistemicStatus.NON_EVALUABLE
     )
     # Mirrors the server's validate-then-record sequence without importing the server.
-    with interrupt_replace(monkeypatch, path, allow_writes=int(fail_during == "assessment")):
+    with interrupt_replace(
+        monkeypatch, path, allow_writes=int(fail_during == "assessment")
+    ) as pending_path:
         with pytest.raises(OSError, match="injected replacement boundary"):
             result = validate_evidence_assessment(proposal, live)
             live.record_assessment(proposal, result)
 
-        # A retry of the guard alone succeeds even with the fault still installed:
-        # reusing existing Missingness needs no write.
-        retry = validate_evidence_assessment(proposal, live)
-        assert retry.structurally_admissible is True
-        (missingness_id,) = retry.supporting_artifact_ids
-        artifact = live.get_missingness(missingness_id)
-        assert artifact is not None
-        assert live.missingness_is_current(missingness_id) is True
+    candidate = json.loads(pending_path.read_text(encoding="utf-8"))
+    (missingness_id,) = candidate["missingness_registry"]
+    with pytest.raises(EvidenceStoreUnavailableError):
+        validate_evidence_assessment(proposal, live)
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.create_missingness_record(proposal.item_id, proposal.claim)
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.all_assessments()
 
     reopened = EvidenceStore(path)
     assert reopened.all_assessments() == []
     if fail_during == "missingness":
-        assert live.all_assessments() == []
+        assert candidate["assessments"] == []
         assert reopened.get_missingness(missingness_id) is None
         assert reopened.missingness_is_current(missingness_id) is False
-        # A later snapshot commits the same live-only artifact and the new receipt.
-        receipt = live.record_assessment(proposal, retry)
-        reopened = EvidenceStore(path)
-        assert reopened.get_missingness(missingness_id) == artifact
-        assert reopened.all_assessments() == [receipt]
     else:
-        (unacknowledged,) = live.all_assessments()
-        assert unacknowledged.result == retry
-        assert reopened.get_missingness(missingness_id) == artifact
+        (unacknowledged,) = candidate["assessments"]
+        assert unacknowledged["result"]["supporting_artifact_ids"] == [missingness_id]
+        assert unacknowledged["result"]["structurally_admissible"] is True
+        artifact = reopened.get_missingness(missingness_id)
+        assert artifact is not None
+        assert artifact.model_dump(mode="json") == candidate["missingness_registry"][missingness_id]
+        assert reopened.create_missingness_record(proposal.item_id, proposal.claim) == artifact
         assert reopened.missingness_is_current(missingness_id) is True
 
 
 @pytest.mark.parametrize("after_replace", [False, True], ids=["replace-refused", "ack-lost"])
-def test_observed_assessment_exception_does_not_identify_commit_outcome(
+def test_assessment_exception_closes_store_regardless_of_commit_outcome(
     persistent_store, monkeypatch, after_replace
 ):
     live, path = persistent_store
@@ -199,13 +210,18 @@ def test_observed_assessment_exception_does_not_identify_commit_outcome(
     with interrupt_replace(monkeypatch, path, after_replace=after_replace) as pending_path:
         with pytest.raises(OSError, match="injected replacement boundary"):
             live.record_assessment(proposal, result)
-    (unacknowledged,) = live.all_assessments()
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.all_assessments()
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.find_evidence("TARGET", "quartz")
     reopened = EvidenceStore(path)
 
     if after_replace:
         assert path.read_bytes() != before
         assert not pending_path.exists()
-        assert reopened.all_assessments() == [unacknowledged]
+        (unacknowledged,) = reopened.all_assessments()
+        assert unacknowledged.proposal == proposal
+        assert unacknowledged.result == result
         # Resubmission is a distinct attempt; it cannot safely stand in for recovery.
         retry = reopened.record_assessment(proposal, result)
         assert retry.assessment_id != unacknowledged.assessment_id
@@ -214,20 +230,24 @@ def test_observed_assessment_exception_does_not_identify_commit_outcome(
         assert path.read_bytes() == before
         orphan = pending_path.read_bytes()
         assert reopened.all_assessments() == []
+        (unacknowledged,) = json.loads(orphan)["assessments"]
+        assert unacknowledged["result"] == result.model_dump(mode="json")
         assert pending_path.read_bytes() == orphan
-        # Even a different successful operation can serialize the live-only receipt.
-        assert live.find_evidence("TARGET", "quartz")
+        # A new instance can write without carrying over the abandoned receipt.
+        assert reopened.find_evidence("TARGET", "quartz")
         assert not pending_path.exists()
-        assert EvidenceStore(path).all_assessments() == [unacknowledged]
+        assert EvidenceStore(path).all_assessments() == []
 
 
-def test_observed_restart_ignores_complete_orphan_without_primary_file(tmp_path, monkeypatch):
+def test_explicit_reopen_ignores_complete_orphan_without_primary_file(tmp_path, monkeypatch):
     path = tmp_path / "state.json"
     live = EvidenceStore(path)
     with interrupt_replace(monkeypatch, path) as pending_path:
         with pytest.raises(OSError, match="injected replacement boundary"):
             live.ingest_source(item_id="ORPHAN", title="Synthetic", pages={1: "Quartz."})
     assert not path.exists()
+    with pytest.raises(EvidenceStoreUnavailableError):
+        live.list_sources()
     orphan = pending_path.read_bytes()
     assert set(json.loads(orphan)["current_source_by_item"]) == {"ORPHAN"}
     reopened = EvidenceStore(path)

@@ -181,3 +181,53 @@ def test_stdio_matrix_keeps_attempts_and_separates_historical_from_current(tmp_p
         assert row.provenance_valid is False
         assert row.adjudicated_status is None
     assert EvidenceStore(state_path).all_assessments() == [accepted, rejected, repeated]
+
+
+def test_stdio_reports_technical_error_and_requires_fresh_server_after_failed_write(tmp_path):
+    state_path = tmp_path / "state.json"
+    source = EvidenceStore(state_path).ingest_source(
+        item_id="TARGET",
+        title="Synthetic",
+        pages={1: "Quartz marker."},
+        collection_ids=["SYNTHETIC"],
+    )
+    original = state_path.read_bytes()
+    # Block the genuine temporary-file write inside the child server.
+    blocked_path = state_path.with_suffix(".json.tmp")
+    blocked_path.mkdir()
+    proposal = {
+        "proposal": {"item_id": source.item_id, "claim": "Unreviewed marker.", "proposed_status": "NE"}
+    }
+
+    def error_message(response):
+        assert response.is_error is True
+        assert response.structured_content is None
+        (content,) = response.content
+        assert content.type == "text"
+        return content.text
+
+    async def exercise():
+        async with local_session(state_path) as session:
+            assert tool_payload(await session.call_tool("list_sources"))["result"]
+            first = await session.call_tool("validate_evidence_assessment", proposal)
+            # MCP keeps the original filesystem exception in the server log.
+            assert error_message(first) == "Error executing tool validate_evidence_assessment"
+            blocked_path.rmdir()
+            for name, arguments in (
+                ("list_sources", {}),
+                ("find_evidence", {"item_id": source.item_id, "query": ""}),
+                ("run_document_review", {"item_id": "ABSENT", "claim": "Unreviewed marker."}),
+                ("validate_evidence_assessment", proposal),
+                ("build_evidence_matrix", {"collection_id": "SYNTHETIC"}),
+            ):
+                response = await session.call_tool(name, arguments)
+                assert "Evidence store unavailable" in error_message(response)
+            assert state_path.read_bytes() == original
+            assert not blocked_path.exists()
+
+        async with local_session(state_path) as session:
+            response = await session.call_tool("build_evidence_matrix", {"collection_id": "SYNTHETIC"})
+            assert EvidenceMatrixResult.model_validate(tool_payload(response)).rows == []
+
+    asyncio.run(exercise())
+    assert state_path.read_bytes() == original
