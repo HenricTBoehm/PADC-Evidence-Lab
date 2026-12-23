@@ -1,4 +1,4 @@
-# Architecture Notes — v0.1.2rc1 (unpublished release candidate)
+# Architecture Notes — v0.1.2 (unpublished release preparation)
 
 ## Governing separation
 

@@ -1,6 +1,6 @@
 {
-  "title": "PADC Evidence Lab 0.1.2rc1 (unpublished release candidate)",
-  "description": "<p>Proposed publication metadata for an unpublished, audit-oriented research prototype. The implementation separates proposal, evidence, admissibility, and adjudication, with source-completeness and exact historical provenance bindings.</p><p>Version 0.1.2rc1 adds fail-closed handling of persistent store failures for serial, single-writer use. It does not establish compound atomicity, crash durability, cryptographic integrity, multi-writer safety, empirical PADC/DEA validity, or semantic adjudication.</p>",
+  "title": "PADC Evidence Lab 0.1.2",
+  "description": "<p>Proposed publication metadata for an audit-oriented research prototype. Designation: HARDENED REFERENCE PROTOTYPE — FREEZE CANDIDATE. The implementation separates proposal, evidence, admissibility, and adjudication, with source-completeness and exact historical provenance bindings.</p><p>Version 0.1.2 provides fail-closed handling of persistent store failures for serial, single-writer use. It does not establish compound atomicity, crash durability, cryptographic integrity of live state, multi-writer safety, empirical PADC/DEA validity, or semantic adjudication.</p>",
   "creators": [
     {
       "name": "Böhm, Henric T.",
@@ -17,6 +17,6 @@
   ],
   "license": "MIT",
   "upload_type": "software",
-  "version": "0.1.2rc1",
+  "version": "0.1.2",
   "access_right": "open"
 }
