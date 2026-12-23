@@ -1,7 +1,7 @@
 cff-version: 1.2.0
-message: "If referencing this unpublished release candidate, identify the exact candidate snapshot."
+message: "If referencing this software, identify the exact version and source snapshot."
 title: "PADC Evidence Lab"
-version: "0.1.2rc1"
+version: "0.1.2"
 type: software
 authors:
   - family-names: "Böhm"
@@ -10,7 +10,7 @@ authors:
 license: MIT
 repository-code: "https://github.com/HenricTBoehm/PADC-Evidence-Lab"
 abstract: >-
-  Unpublished release candidate of an audit-oriented research prototype. It
+  Audit-oriented research prototype. It
   separates proposal, evidence, admissibility, and adjudication, with explicit
   source-completeness and provenance-binding safeguards and fail-closed persistence
   for serial, single-writer use.

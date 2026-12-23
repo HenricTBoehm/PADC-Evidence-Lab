@@ -1,6 +1,8 @@
-# PADC Evidence Lab v0.1.2rc1
+# PADC Evidence Lab v0.1.2
 
-**Unpublished release candidate — source completeness, provenance binding, and fail-closed persistence**
+**HARDENED REFERENCE PROTOTYPE — FREEZE CANDIDATE**
+
+Prepared for final technical and owner review; unpublished.
 
 Author: Henric T. Böhm — ORCID: 0009-0005-0349-6341
 
@@ -28,13 +30,13 @@ Repeated creation of the same Missingness situation returns the already register
 claims are representation-normalized (Unicode NFC plus whitespace collapse) before claim hashing
 and new artifact storage; this normalizes representation, not meaning.
 
-v0.1.2rc1 preserves these rules and adds fail-closed persistence for serial,
-single-writer use. This is a hardened research prototype submitted for technical
-and owner review.
+v0.1.2 preserves these rules and incorporates the RC1-qualified fail-closed
+persistence behavior for serial, single-writer use.
 
-See the [candidate notes](releases/v0.1.2rc1/RELEASE_NOTES.md) and
-[candidate validation](releases/v0.1.2rc1/VALIDATION.md). The root validation,
-release manifest and checksum list refer to [historical v0.1.1.1](releases/v0.1.1.1/README.md).
+See the [v0.1.2 release notes](releases/v0.1.2/RELEASE_NOTES.md) and
+[v0.1.2 validation](releases/v0.1.2/VALIDATION.md). The [RC1 validation](releases/v0.1.2rc1/VALIDATION.md)
+and [historical v0.1.1.1 records](releases/v0.1.1.1/README.md) remain separate.
+The root validation, release manifest and checksum list still refer to v0.1.1.1.
 
 ## Epistemic statuses
 
@@ -111,9 +113,9 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -c constraints.txt -e ".[dev]"
 ```
 
-The [candidate validation](releases/v0.1.2rc1/VALIDATION.md) records the current
+The [v0.1.2 validation](releases/v0.1.2/VALIDATION.md) records the current
 constraints, actual versions used, and earlier validation environments. The trusted
-page-extraction subprotocol remains version `0.1.1`; candidate packaging does not
+page-extraction subprotocol remains version `0.1.1`; final version metadata does not
 change extraction semantics.
 
 ## Trusted ingestion
@@ -273,7 +275,7 @@ The regression suite covers, among other cases:
 
 ## Scope
 
-The candidate does **not** add semantic adjudication, native PDF/Zotero ingestion,
+v0.1.2 does **not** add semantic adjudication, native PDF/Zotero ingestion,
 empirical PADC/DEA validation, multi-user authorization, a general governance-effectiveness
 claim, or a cryptographically tamper-resistant audit ledger.
 

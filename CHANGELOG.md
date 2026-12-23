@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.2 — Hardened Reference Prototype / Freeze Candidate (unpublished)
+
+- Finalizes package and publication metadata for the implementation qualified in
+  v0.1.2rc1, including fail-closed persistence and R01. Runtime behavior, tests,
+  scientific semantics, and the five MCP tool descriptors are unchanged from RC1.
+- See the [v0.1.2 release notes](releases/v0.1.2/RELEASE_NOTES.md) and
+  [validation report](releases/v0.1.2/VALIDATION.md) for final-version qualification.
+
 ## v0.1.2rc1 — Fail-closed persistence (unpublished candidate)
 
 - Contains failed persistent writes: the affected store stops serving authoritative
