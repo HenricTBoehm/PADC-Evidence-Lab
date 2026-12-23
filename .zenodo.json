@@ -1,6 +1,6 @@
 {
-  "title": "PADC Evidence Lab",
-  "description": "<p>Audit-oriented research prototype for an agentic evidence contract. The implementation separates proposal, evidence, admissibility, and adjudication, with explicit source-completeness and provenance-binding safeguards.</p><p>Version 0.1.1.1 is the Missingness Identity / Immutability Patch on the Source-Completeness and Provenance-Binding Hardened Prototype. It is a hardened reference prototype and freeze candidate, not a validated PADC implementation, semantic evidence engine, production security certification, or tamper-resistant ledger.</p>",
+  "title": "PADC Evidence Lab 0.1.2rc1 (unpublished release candidate)",
+  "description": "<p>Proposed publication metadata for an unpublished, audit-oriented research prototype. The implementation separates proposal, evidence, admissibility, and adjudication, with source-completeness and exact historical provenance bindings.</p><p>Version 0.1.2rc1 adds fail-closed handling of persistent store failures for serial, single-writer use. It does not establish compound atomicity, crash durability, cryptographic integrity, multi-writer safety, empirical PADC/DEA validity, or semantic adjudication.</p>",
   "creators": [
     {
       "name": "Böhm, Henric T.",
@@ -17,7 +17,6 @@
   ],
   "license": "MIT",
   "upload_type": "software",
-  "publication_date": "2026-10-03",
-  "version": "0.1.1.1",
+  "version": "0.1.2rc1",
   "access_right": "open"
 }

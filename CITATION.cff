@@ -1,8 +1,7 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as described below."
+message: "If referencing this unpublished release candidate, identify the exact candidate snapshot."
 title: "PADC Evidence Lab"
-version: "0.1.1.1"
-date-released: 2026-10-03
+version: "0.1.2rc1"
 type: software
 authors:
   - family-names: "Böhm"
@@ -11,9 +10,10 @@ authors:
 license: MIT
 repository-code: "https://github.com/HenricTBoehm/PADC-Evidence-Lab"
 abstract: >-
-  Audit-oriented research prototype for an agentic evidence contract. It
+  Unpublished release candidate of an audit-oriented research prototype. It
   separates proposal, evidence, admissibility, and adjudication, with explicit
-  source-completeness and provenance-binding safeguards.
+  source-completeness and provenance-binding safeguards and fail-closed persistence
+  for serial, single-writer use.
 keywords:
   - agentic AI
   - AI governance

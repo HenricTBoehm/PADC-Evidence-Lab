@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.1.2rc1 — Fail-closed persistence (unpublished candidate)
+
+- Contains failed persistent writes: the affected store stops serving authoritative
+  reads, guards and writes. Explicit reopening uses the primary snapshot with its
+  existing load checks. A failed operation may already have installed a snapshot;
+  earlier successful intermediate writes remain in effect.
+- Includes EL-PERSIST-02-R01: an unknown review ID cannot turn store unavailability
+  into a negative currentness result.
+- Expands offline verification from the historical 24 cases to 63, including
+  exact historical bindings, synthetic persistence faults and live local stdio.
+  Extraction, adjudication boundaries and the five MCP tool descriptors are unchanged.
+- See the [candidate notes](releases/v0.1.2rc1/RELEASE_NOTES.md) and
+  [validation report](releases/v0.1.2rc1/VALIDATION.md).
+
 ## v0.1.1.1 — Missingness Identity / Immutability Patch
 
 - Made `MissingnessRecord` creation idempotent: an existing deterministic `missingness_id` returns the existing immutable artifact rather than overwriting `created_at`.
