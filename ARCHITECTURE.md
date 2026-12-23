@@ -1,4 +1,4 @@
-# Architecture Notes — v0.1.1.1
+# Architecture Notes — v0.1.2rc1 (unpublished release candidate)
 
 ## Governing separation
 
@@ -25,7 +25,7 @@ The prototype implements four separate layers:
 
 4. **Deterministic structural admissibility**
    - guards test whether the proposal has the required server-established artifacts
-   - every assessment attempt is persisted
+   - successful recording persists admitted and rejected attempts
 
 Semantic truth is not decided by the guard engine.
 
@@ -72,7 +72,7 @@ H_C = review_contract_hash
 H_E = executed_review_trace_hash
 ```
 
-Declared semantic queries belong to `H_C`. In v0.1.1.1 they are not executed, and `H_E` records:
+Declared semantic queries belong to `H_C`. They are not executed, and `H_E` records:
 
 ```text
 semantic_search_executed = false
@@ -171,13 +171,15 @@ protocol; it does not prove a universal absence of support.
 
 The persistent audit state is audit-oriented, not cryptographically append-only or tamper-resistant.
 
-## Unreleased development: fail-closed persistence
+## Fail-closed persistence
 
 For a path-backed `EvidenceStore`, an exception from applying a live mutation
 through replacing the primary snapshot invalidates that instance before the
 original exception propagates. Subsequent authoritative calls, including reads
 and operations that would not write, raise `EvidenceStoreUnavailableError`.
-MCP reports a tool execution error without an assessment result or receipt.
+MCP reports a tool execution error without an assessment result or receipt. This
+also applies to absent IDs: `review_is_current()` checks availability before
+interpreting absence as `False` (EL-PERSIST-02-R01).
 
 To recover, explicitly create a new store instance (restart the MCP server if
 applicable). Opening uses the primary JSON file and existing load checks, leaving
@@ -188,7 +190,7 @@ retry the failed operation or make assessment resubmission idempotent.
 
 Containment assumes serial access and a single writer per state file, including
 trusted ingestion and MCP. Live collections still change before persistence;
-this is not isolation for overlapping operations, a rollback, or power-loss
-durability. Previously returned objects cannot be revoked. Stores with no state
+there is no compound atomicity, rollback, crash durability, cryptographic integrity
+of the persisted state, or multi-writer safety. Previously returned objects cannot be revoked. Stores with no state
 path retain their in-memory behavior. See
 [EL-PERSIST-02 results](docs/EL_PERSIST_02_RESULTS.md) for scope and verification.

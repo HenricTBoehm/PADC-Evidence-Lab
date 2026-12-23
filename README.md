@@ -1,6 +1,6 @@
-# PADC Evidence Lab v0.1.1.1
+# PADC Evidence Lab v0.1.2rc1
 
-**Source-Completeness and Provenance-Binding Hardened Prototype**
+**Unpublished release candidate — source completeness, provenance binding, and fail-closed persistence**
 
 Author: Henric T. Böhm — ORCID: 0009-0005-0349-6341
 
@@ -28,8 +28,13 @@ Repeated creation of the same Missingness situation returns the already register
 claims are representation-normalized (Unicode NFC plus whitespace collapse) before claim hashing
 and new artifact storage; this normalizes representation, not meaning.
 
-The target status is **HARDENED REFERENCE PROTOTYPE — FREEZE CANDIDATE**, not a validated
-PADC implementation, semantic evidence engine, or production audit system.
+v0.1.2rc1 preserves these rules and adds fail-closed persistence for serial,
+single-writer use. This is a hardened research prototype submitted for technical
+and owner review.
+
+See the [candidate notes](releases/v0.1.2rc1/RELEASE_NOTES.md) and
+[candidate validation](releases/v0.1.2rc1/VALIDATION.md). The root validation,
+release manifest and checksum list refer to [historical v0.1.1.1](releases/v0.1.1.1/README.md).
 
 ## Epistemic statuses
 
@@ -58,7 +63,7 @@ It does not mean that the status has been semantically adjudicated.
 
 ## Declared extraction surface
 
-v0.1.1.1 does **not** infer document completeness from the set of pages that happened to be
+The prototype does **not** infer document completeness from the set of pages that happened to be
 ingested. Trusted ingestion must declare the expected `PAGE_INDEXED_TEXT` surface using either
 `--expected-page-count` or `--expected-pages`.
 
@@ -106,10 +111,10 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -c constraints.txt -e ".[dev]"
 ```
 
-The reference constraints pin MCP 2.3.0 and the dependency versions used for the v0.1.1/v0.1.1.1
-core regression runs. See `VALIDATION.md`. The trusted page-extraction subprotocol remains version
-`0.1.1` because v0.1.1.1 does not change extraction semantics; it patches claim representation
-normalization and Missingness artifact identity.
+The [candidate validation](releases/v0.1.2rc1/VALIDATION.md) records the current
+constraints, actual versions used, and earlier validation environments. The trusted
+page-extraction subprotocol remains version `0.1.1`; candidate packaging does not
+change extraction semantics.
 
 ## Trusted ingestion
 
@@ -162,7 +167,7 @@ creating MissingnessRecords directly, or declaring a review complete.
 ## Semantic queries
 
 The current review API retains `semantic_queries` as a declaration field for forward-compatible
-experiments, but **no semantic-search adapter is executed in v0.1.1.1**. Reviews record this as:
+experiments, but **no semantic-search adapter is executed**. Reviews record this as:
 
 ```text
 declared_semantic_queries_not_executed = [...]
@@ -223,8 +228,22 @@ A later `DocumentReview` cannot replace the `review_id` bound to an older NS ass
 Collection membership is derived from the **current SourceRecord** rather than treated as an
 independent authority. Revisions therefore remove stale membership.
 
-All assessment attempts, including rejected ones, are persisted. The log is not claimed to be a
-tamper-resistant ledger.
+On successful recording, admitted and rejected assessment attempts are both
+persisted. The log is not a tamper-resistant ledger.
+
+## Persistence failure and reopening
+
+A persistence failure invalidates the affected instance. Subsequent authoritative
+operations raise `EvidenceStoreUnavailableError`; MCP reports a technical tool
+error without a judgment or receipt. Explicitly open a new store (restart the MCP
+server where applicable) using the primary JSON file. The loader does not promote
+temporary files or retry requests. An exception does not establish rollback:
+replacement can precede acknowledgment, and earlier successful writes in a review
+or an NE submission remain in the primary snapshot.
+
+Use serial access with a single writer per state file. The prototype does not
+provide compound-operation atomicity, crash durability, cryptographic integrity
+of persisted state, or multi-writer safety.
 
 ## Tests
 
@@ -254,7 +273,7 @@ The regression suite covers, among other cases:
 
 ## Scope
 
-v0.1.1.1 intentionally does **not** add semantic adjudication, native PDF/Zotero ingestion,
+The candidate does **not** add semantic adjudication, native PDF/Zotero ingestion,
 empirical PADC/DEA validation, multi-user authorization, a general governance-effectiveness
 claim, or a cryptographically tamper-resistant audit ledger.
 
