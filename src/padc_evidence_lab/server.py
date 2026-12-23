@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
-from typing import List
+from functools import wraps
+from typing import Callable, List, ParamSpec, TypeVar
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
-from .evidence_store import EvidenceStore
+from .evidence_store import EvidenceStore, EvidenceStoreUnavailableError
 from .guards import validate_evidence_assessment as _validate_assessment
 from .schema import (
     AssessmentRecord,
@@ -22,14 +24,32 @@ STATE_PATH = os.environ.get("PADC_EVIDENCE_STATE", "./data/evidence_state.json")
 mcp = MCPServer("PADC Evidence Lab Engine")
 store = EvidenceStore(STATE_PATH)
 
+_ToolParameters = ParamSpec("_ToolParameters")
+_ToolResult = TypeVar("_ToolResult")
+
+
+def _report_store_unavailability(
+    tool: Callable[_ToolParameters, _ToolResult],
+) -> Callable[_ToolParameters, _ToolResult]:
+    @wraps(tool)
+    def call(*args: _ToolParameters.args, **kwargs: _ToolParameters.kwargs) -> _ToolResult:
+        try:
+            return tool(*args, **kwargs)
+        except EvidenceStoreUnavailableError as exc:
+            raise ToolError(str(exc)) from exc
+
+    return call
+
 
 @mcp.tool()
+@_report_store_unavailability
 def list_sources() -> List[SourceSummary]:
     """List current trusted source revisions and declared text-surface completeness."""
     return store.list_sources()
 
 
 @mcp.tool()
+@_report_store_unavailability
 def find_evidence(item_id: str, query: str, limit: int = 5) -> List[EvidenceObject]:
     """Search trusted page-indexed source text.
 
@@ -40,6 +60,7 @@ def find_evidence(item_id: str, query: str, limit: int = 5) -> List[EvidenceObje
 
 
 @mcp.tool()
+@_report_store_unavailability
 def run_document_review(
     item_id: str,
     claim: str,
@@ -61,6 +82,7 @@ def run_document_review(
 
 
 @mcp.tool()
+@_report_store_unavailability
 def validate_evidence_assessment(
     proposal: EvidenceAssessmentProposal,
 ) -> AssessmentRecord:
@@ -75,6 +97,7 @@ def validate_evidence_assessment(
 
 
 @mcp.tool()
+@_report_store_unavailability
 def build_evidence_matrix(collection_id: str) -> EvidenceMatrixResult:
     """Build a current-collection-scoped audit matrix.
 

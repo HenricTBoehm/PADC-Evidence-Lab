@@ -1,4 +1,4 @@
-"""Synthetic load and write boundaries. Only collection authority is a core invariant."""
+"""Synthetic load observations and fail-closed write boundaries."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from padc_evidence_lab import evidence_store
-from padc_evidence_lab.evidence_store import EvidenceStore
+from padc_evidence_lab.evidence_store import EvidenceStore, EvidenceStoreUnavailableError
 from padc_evidence_lab.guards import validate_evidence_assessment
 from padc_evidence_lab.schema import EpistemicStatus, EvidenceAssessmentProposal
 
@@ -74,7 +74,7 @@ def test_observed_page_byte_change_loads_but_invalidates_old_locator(tmp_path):
 
 
 @pytest.mark.parametrize("failure_point", ["partial-write", "replace"])
-def test_observed_interrupted_write_retains_last_successful_disk_state(
+def test_interrupted_write_closes_live_store_and_retains_successful_disk_state(
     tmp_path, monkeypatch, failure_point
 ):
     path = tmp_path / "state.json"
@@ -114,19 +114,20 @@ def test_observed_interrupted_write_retains_last_successful_disk_state(
                 collection_ids=["NEW"],
             )
 
-    in_memory = store.current_source("TARGET")
-    assert in_memory is not None
-    assert in_memory.revision == original.revision + 1
-    assert store.items_in_collection("NEW") == {"TARGET"}
+    with pytest.raises(EvidenceStoreUnavailableError):
+        store.current_source("TARGET")
+    with pytest.raises(EvidenceStoreUnavailableError):
+        store.items_in_collection("NEW")
     assert path.read_bytes() == original_bytes
     pending_bytes = pending_path.read_bytes()
     if failure_point == "partial-write":
         with pytest.raises(json.JSONDecodeError):
             json.loads(pending_bytes)
     else:
-        assert json.loads(pending_bytes)["current_source_by_item"] == {
-            "TARGET": in_memory.source_id
-        }
+        candidate = json.loads(pending_bytes)
+        staged = candidate["sources"][candidate["current_source_by_item"]["TARGET"]]
+        assert staged["revision"] == original.revision + 1
+        assert staged["collection_ids"] == ["NEW"]
 
     reloaded = EvidenceStore(path)
     assert reloaded.current_source("TARGET") == original
