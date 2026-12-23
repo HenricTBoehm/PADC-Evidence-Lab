@@ -595,7 +595,7 @@ class EvidenceStore:
         return matches[-1]
 
     def review_is_current(self, review_id: str) -> bool:
-        review = self._review_registry.get(review_id)
+        review = self.get_review(review_id)
         if review is None:
             return False
         source = self.current_source(review.item_id)

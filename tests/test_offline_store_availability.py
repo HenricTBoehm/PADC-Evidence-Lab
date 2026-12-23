@@ -59,6 +59,22 @@ def test_persistence_fault_latches_and_preserves_original_exception(tmp_path, mo
     assert reopened.current_source("NEW") is None
 
 
+def test_unknown_review_currentness_checks_store_health(tmp_path):
+    path = tmp_path / "state.json"
+    store = EvidenceStore(path)
+    review_id = "REV_ABSENT"
+    assert store.review_is_current(review_id) is False
+
+    path.with_suffix(".json.tmp").mkdir()
+    with pytest.raises(IsADirectoryError) as original:
+        store.ingest_source(item_id="SEED", title="Synthetic", pages={1: "Quartz."})
+
+    with pytest.raises(EvidenceStoreUnavailableError) as unavailable:
+        store.review_is_current(review_id)
+    assert unavailable.value.__cause__ is original.value
+    assert EvidenceStore(path).review_is_current(review_id) is False
+
+
 def test_all_authoritative_entry_points_are_blocked_after_invalidation(tmp_path, monkeypatch):
     path = tmp_path / "state.json"
     store = EvidenceStore(path)
@@ -107,16 +123,23 @@ def test_all_authoritative_entry_points_are_blocked_after_invalidation(tmp_path,
         (store.find_evidence, (source.item_id, ""), {}),
         (store.find_evidence, (source.item_id, "quartz"), {}),
         (store.get_evidence, (evidence.evidence_id,), {}),
+        (store.get_evidence, ("EV_ABSENT",), {}),
         (store.evidence_is_current, (evidence.evidence_id,), {}),
+        (store.evidence_is_current, ("EV_ABSENT",), {}),
         (store.evidence_ids_all_current, ([],), {}),
+        (store.evidence_ids_all_current, (["EV_ABSENT"],), {}),
         (store.run_document_review, (), {"item_id": "ABSENT", "claim": "No source."}),
         (store.get_review, (review.review_id,), {}),
+        (store.get_review, ("REV_ABSENT",), {}),
         (store.get_current_document_review, (source.item_id, review.claim), {}),
         (store.review_is_current, (review.review_id,), {}),
+        (store.review_is_current, ("REV_ABSENT",), {}),
         (store.create_missingness_record, (source.item_id, proposal.claim), {}),
         (store.create_missingness_record, (source.item_id, review.claim), {}),
         (store.get_missingness, (missingness_id,), {}),
+        (store.get_missingness, ("MIS_ABSENT",), {}),
         (store.missingness_is_current, (missingness_id,), {}),
+        (store.missingness_is_current, ("MIS_ABSENT",), {}),
         (store.all_assessments, (), {}),
         (store.assessments_for_collection, ("COLLECTION",), {}),
         (store.provenance_valid_for_record, (empty_receipt,), {}),

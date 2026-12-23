@@ -122,3 +122,36 @@ wheelhouse; no package index was needed.
   matrix after review. Hold release and version changes. Consider a separate
   review of operator diagnostics for orphans and of a restart/reconciliation
   workflow if availability requirements warrant it.
+
+## Independent review correction — EL-PERSIST-02-R01 (PR #14)
+
+The independent review placed the original patch on hold despite the **62/62**
+pass and the reported **4/4** CI matrix pass (Python 3.10–3.13). The
+counterexample qualifies the original disposition above: in reviewed commit
+`f7da08b`, `review_is_current()` read the registry directly and returned `False`
+for an unknown review ID before checking whether the store was usable. A known
+review ID reached the guarded source read, so the existing regression covered
+only that path. The negative result for an unknown ID masked technical
+unavailability.
+
+The focused regression reproduces the failure with a synthetic temporary-write
+error. `review_is_current()` now uses the guarded `get_review()` lookup. Unknown
+IDs still return `False` on a healthy or explicitly reopened store; on the failed
+instance the call raises `EvidenceStoreUnavailableError` with the original
+persistence exception as `__cause__`. The authority-entry regression now covers
+unknown evidence, review and Missingness IDs through the getters and currentness
+checks, as well as an empty evidence set and a set containing an unknown ID.
+Every tested failure retains the original cause. Inspection of the other public
+authority paths, including guards and matrices, found no equivalent early-return
+bypass under serial access.
+
+| R01 check | Result |
+|---|---|
+| Before correction, focused unknown-review and authority-entry tests | **FAIL reproduced:** both failed because the unavailable error was not raised. |
+| After correction, `python -m pytest -ra tests/test_offline_store_availability.py` | **PASS:** 8 passed. |
+| After correction, `python -m compileall -q src tests` and `python -m pytest -ra` | **PASS:** compilation clean and 63 passed on Python 3.13.5, including live stdio tests. |
+| Live MCP tool descriptor comparison against the pre-R01 wheel | **PASS:** all five tool descriptors, including input and output schemas, match. |
+
+The Python 3.10–3.13 CI result above applies to the reviewed revision; the full
+matrix was not rerun for R01. Version metadata and historical records are
+unchanged. Disposition: **ready for focused re-review**; hold merge and release.
